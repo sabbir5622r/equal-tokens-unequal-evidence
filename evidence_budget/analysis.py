@@ -87,7 +87,8 @@ def load_outcomes(run, allow_partial):
             "order_seed", "passage_state", "first_evidence_token", "answer_span_retained",
             "input_tokens", "prompt_overhead", "unbudgeted_input_tokens", "candidate_ids",
             "complete_passage_ids", "retained", "selection_seconds"
-        )} | {"scores": score, "available": availability(row), "generation_seconds": prediction["generation_seconds"],
+        )} | {key: row[key] for key in ("repair_id", "shared_layout_id", "anchor_passage_state") if key in row}
+            | {"scores": score, "available": availability(row), "generation_seconds": prediction["generation_seconds"],
               "output_tokens": prediction["output_tokens"], "generation_hit_cap": prediction["generation_hit_cap"],
               "format_failure":
               prediction["prediction"] is None if row["dataset"] == "belebele" else not prediction["prediction"]})

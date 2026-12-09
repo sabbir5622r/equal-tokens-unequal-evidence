@@ -6,6 +6,7 @@ from collections import defaultdict
 
 from .common import canonical, code_hash, environment, file_hash, read_json, read_rows, stable_id, write_json
 from .design import load_tokenizer
+from .runtime import attention_blocks
 
 
 def result_rows(run):
@@ -38,10 +39,13 @@ def setup_database(path, identity):
 
 
 class Runner:
-    def __init__(self, spec, device, attention):
+    def __init__(self, spec, device, attention, attention_block_size=0):
         import torch
         from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText
 
+        if attention_block_size < 0 or (attention_block_size and attention != "sdpa"):
+            raise ValueError("Query blocks require SDPA and a nonnegative block size")
+        self.attention_block_size = attention_block_size
         self.torch = torch
         self.spec = spec
         self.device = torch.device(device)
@@ -60,7 +64,7 @@ class Runner:
                                             torch_dtype=getattr(torch, spec["precision"]),
                                             attn_implementation=attention, device_map=None,
                                             low_cpu_mem_usage=True).eval().to(self.device)
-        self.identity = {"attention": attention, "device": torch.cuda.get_device_name(self.device),
+        self.identity = {"attention": attention, "attention_query_block_size": attention_block_size, "device": torch.cuda.get_device_name(self.device),
                          "capability": torch.cuda.get_device_capability(self.device),
                          "gpu_total_bytes": torch.cuda.get_device_properties(self.device).total_memory,
                          "cuda": torch.version.cuda, "environment": environment(), "code_sha256": code_hash()}
@@ -95,6 +99,7 @@ class Runner:
                 prefill_ended = True
 
         with contextlib.ExitStack() as stack, torch.inference_mode():
+            stack.enter_context(attention_blocks(torch, self.attention_block_size))
             if benchmark:
                 stack.enter_context(self.model.register_forward_pre_hook(before))
                 stack.enter_context(self.model.register_forward_hook(after))
@@ -128,26 +133,34 @@ class Runner:
         return result
 
 
-def evaluate(run, device, attention, shard, shards):
+def evaluate(run, device, attention, shard, shards, attention_block_size=0, max_minutes=None,
+             progress_every=100):
     spec = read_json(run / "plan_manifest.json")
     if not 0 <= shard < shards:
         raise ValueError("Expected 0 <= shard < shards")
-    row_iterator = result_rows(run)
-    runner = Runner(spec["model"], device, attention)
+    if progress_every < 1 or (max_minutes is not None and max_minutes <= 0):
+        raise ValueError("Progress interval and time limit must be positive")
+    started = time.perf_counter()
+    rows = [row for row in result_rows(run) if row["status"] == "ready" and
+            int(row["id"][:12], 16) % shards == shard]
+    runner = Runner(spec["model"], device, attention, attention_block_size)
     path = run / f"predictions-{shards:03d}-{shard:03d}.sqlite3"
     identity = {"plan_sha256": spec["plan_sha256"], "shard": shard, "shards": shards,
                 **runner.identity}
     complete = failed = pending = consecutive_failures = 0
-    started = time.perf_counter()
+    stop_reason = "finished"
     with contextlib.closing(setup_database(path, identity)) as connection:
         present = {key for (key,) in connection.execute("SELECT id FROM results")}
-        for row in row_iterator:
+        complete = len(present)
+        print(f"Shard {shard + 1}/{shards}: {complete}/{len(rows)} saved predictions", flush=True)
+        prediction_started = time.perf_counter()
+        for row in rows:
             key = row["id"]
-            if row["status"] != "ready" or int(key[:12], 16) % shards != shard:
-                continue
             if key in present:
-                complete += 1
                 continue
+            if max_minutes is not None and time.perf_counter() - started >= max_minutes * 60:
+                stop_reason = "time_limit"
+                break
             pending += 1
             try:
                 result = runner.run(row)
@@ -161,6 +174,7 @@ def evaluate(run, device, attention, shard, shards):
                 if isinstance(error, runner.torch.cuda.OutOfMemoryError):
                     runner.torch.cuda.empty_cache()
                 if consecutive_failures >= 3:
+                    stop_reason = "consecutive_failures"
                     break
                 continue
             with connection:
@@ -168,7 +182,12 @@ def evaluate(run, device, attention, shard, shards):
                 connection.execute("DELETE FROM failures WHERE id = ?", (key,))
             complete += 1
             consecutive_failures = 0
-        report = {"complete": complete, "attempted_this_call": pending, "failures_this_call": failed,
+            if pending % progress_every == 0 or complete == len(rows):
+                seconds = time.perf_counter() - prediction_started
+                minutes_left = (len(rows) - complete) * seconds / max(pending - failed, 1) / 60
+                print(f"{complete}/{len(rows)} predictions saved; {minutes_left:.1f} estimated minutes left", flush=True)
+        report = {"complete": complete, "expected": len(rows), "stop_reason": stop_reason,
+                  "attempted_this_call": pending, "failures_this_call": failed,
                   "wall_seconds_this_call": time.perf_counter() - started, "fingerprint": identity}
         write_json(run / f"execution-{shards:03d}-{shard:03d}.json", report)
     if failed:
@@ -176,7 +195,7 @@ def evaluate(run, device, attention, shard, shards):
     return report
 
 
-def benchmark(run, device, attention, per_stratum, repeats, warmups):
+def benchmark(run, device, attention, per_stratum, repeats, warmups, attention_block_size=0):
     if min(per_stratum, repeats, warmups) < 1:
         raise ValueError("Benchmark count, repeats, and warmups must be positive")
     spec = read_json(run / "plan_manifest.json")
@@ -185,7 +204,7 @@ def benchmark(run, device, attention, per_stratum, repeats, warmups):
         if row["status"] == "ready":
             key = (row["dataset"], row["input_tokens"].bit_length())
             groups[key].append(row)
-    runner = Runner(spec["model"], device, attention)
+    runner = Runner(spec["model"], device, attention, attention_block_size)
     trials = []
     plan = {}
     for key, group in sorted(groups.items()):
@@ -207,7 +226,7 @@ def benchmark(run, device, attention, per_stratum, repeats, warmups):
     return output
 
 
-def probe(run, device, attention):
+def probe(run, device, attention, attention_block_size=0):
     spec = read_json(run / "plan_manifest.json")
     records = [row for row in result_rows(run) if row["status"] == "ready"]
     if not records:
@@ -217,7 +236,7 @@ def probe(run, device, attention):
     mc_rows = [row for row in records if row["dataset"] == "belebele" and row["budget"] is not None]
     budget_edge = max(mc_rows, key=lambda row: row["input_tokens"], default=longest)
     selection = {row["id"]: row for row in (shortest, budget_edge, longest)}
-    runner = Runner(spec["model"], device, attention)
+    runner = Runner(spec["model"], device, attention, attention_block_size)
     trials = []
     for row in selection.values():
         trials.append({**runner.run(row, benchmark=True), "condition": row["condition"],

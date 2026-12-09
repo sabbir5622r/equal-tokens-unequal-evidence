@@ -8,7 +8,9 @@ from .analysis import analyze, compare_models, estimate_cost
 from .common import code_hash, read_json, stable_id, write_json
 from .data import LANGUAGES, prepare
 from .design import audit, make_plan
+from .flagship import analyze_flagship, build_flagship
 from .inference import benchmark, evaluate, probe
+from .runtime import export_checkpoint
 
 
 def parser():
@@ -17,6 +19,15 @@ def parser():
     base.add_argument("--data-root", type=Path, default=Path("data"))
     commands = base.add_subparsers(dest="command", required=True)
     commands.add_parser("prepare")
+    flagship = commands.add_parser("flagship-plan")
+    flagship.add_argument("--out", type=Path, required=True)
+    flagship.add_argument("--audit-only", action="store_true")
+    flagship.add_argument("--retrieval-device", default="cpu")
+    repair_analysis = commands.add_parser("flagship-analyze")
+    repair_analysis.add_argument("--run", type=Path, required=True)
+    checkpoint = commands.add_parser("checkpoint")
+    checkpoint.add_argument("--run", type=Path, required=True)
+    checkpoint.add_argument("--out", type=Path, required=True)
     audits = commands.add_parser("audit")
     plans = commands.add_parser("plan")
     for command in (audits, plans):
@@ -35,7 +46,10 @@ def parser():
         if name in {"evaluate", "probe", "benchmark"}:
             command.add_argument("--device", default="cuda:0")
             command.add_argument("--attention", choices=["eager", "sdpa"], default="sdpa")
+            command.add_argument("--attention-block-size", type=int, default=0)
         if name == "evaluate":
+            command.add_argument("--max-minutes", type=float)
+            command.add_argument("--progress-every", type=int, default=100)
             command.add_argument("--shard", type=int, default=0)
             command.add_argument("--shards", type=int, default=1)
         if name == "benchmark":
@@ -108,13 +122,21 @@ def freeze_protocol(config, pilots, out, data_root):
 def main():
     options = parser().parse_args()
     command = options.command
-    if command in {"prepare", "audit", "plan", "freeze"}:
+    if command in {"prepare", "audit", "plan", "freeze", "flagship-plan"}:
         config = load_config(options.config)
     if command == "prepare":
         result = prepare(config, options.data_root)
+    elif command == "flagship-plan":
+        result = build_flagship(config, options.data_root, options.out, options.audit_only, options.retrieval_device)
+    elif command == "flagship-analyze":
+        result = analyze_flagship(options.run)
+    elif command == "checkpoint":
+        result = export_checkpoint(options.run, options.out)
     elif command == "audit":
         result = audit(config, options.model, options.data_root, options.out)
     elif command == "plan":
+        if options.profile == "flagship":
+            raise ValueError("Use flagship-plan to build the shared plans")
         if options.profile in {"minimum", "expanded"} and (options.no_retrieval or not options.protocol):
             raise ValueError("Primary evaluation needs the frozen protocol and all planned policies")
         if options.protocol:
@@ -130,12 +152,13 @@ def main():
     elif command == "freeze":
         result = freeze_protocol(config, options.pilot, options.out, options.data_root)
     elif command == "evaluate":
-        result = evaluate(options.run, options.device, options.attention, options.shard, options.shards)
+        result = evaluate(options.run, options.device, options.attention, options.shard, options.shards,
+                          options.attention_block_size, options.max_minutes, options.progress_every)
     elif command == "probe":
-        result = probe(options.run, options.device, options.attention)
+        result = probe(options.run, options.device, options.attention, options.attention_block_size)
     elif command == "benchmark":
         measured = benchmark(options.run, options.device, options.attention, options.per_stratum,
-                             options.repeats, options.warmups)
+                             options.repeats, options.warmups, options.attention_block_size)
         result = {"trials": len(measured["trials"]), "hardware": measured["hardware"]}
     elif command == "analyze":
         result = analyze(options.run, options.allow_partial)

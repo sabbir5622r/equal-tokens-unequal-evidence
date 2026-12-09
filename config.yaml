@@ -70,3 +70,16 @@ profiles:
     diagnostic_limit: 225
     order_replication_limit: 100
     orders: [42, 43, 44]
+  flagship:
+    belebele: 120
+    mlqa: 0
+    tydi: 0
+    diagnostic_limit: 0
+    order_replication_limit: 0
+    orders: [42]
+flagship:
+  models: [qwen, gemma]
+  candidate_count: 24
+  repair_budgets: [2048, 4096]
+  minimum_pairs_per_language: 15
+  length_slack: 64
