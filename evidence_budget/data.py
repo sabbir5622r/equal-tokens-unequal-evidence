@@ -17,6 +17,11 @@ LANGUAGES = {
     "urd_Arab": "Urdu", "npi_Deva": "Nepali", "sin_Sinh": "Sinhala",
     "pbt_Arab": "Southern Pashto", "tam_Taml": "Tamil"
 }
+COUNTRY_LANGUAGES = {
+    "Bangladesh": "ben_Beng", "India": "hin_Deva", "Pakistan": "urd_Arab",
+    "Nepal": "npi_Deva", "Sri Lanka": "sin_Sinh", "Afghanistan": "pbt_Arab"
+}
+EVALUATION_LANGUAGES = ["eng_Latn", *COUNTRY_LANGUAGES.values()]
 REGISTRY = {
     "belebele": {"source": "facebook/belebele", "split": "test", "license": "CC-BY-SA-4.0",
                  "provenance": "English questions and choices authored then professionally translated; FLORES-200 parallel passages",
@@ -232,8 +237,12 @@ def prepare(config, root):
     return manifest
 
 
-def prepared_data(root):
+def prepared_data(root, belebele_languages=None):
     manifest = read_json(root / "prepared" / "manifest.json")
+    if belebele_languages is not None:
+        expected = {f"test/{language}" for language in belebele_languages}
+        if set(manifest["belebele"]["coverage"]) != expected:
+            raise ValueError("Prepared Belebele languages differ from config. Run prepare again.")
     for dataset in REGISTRY:
         path = root / "prepared" / f"{dataset}.jsonl"
         if manifest[dataset]["prepared_sha256"] != file_hash(path):

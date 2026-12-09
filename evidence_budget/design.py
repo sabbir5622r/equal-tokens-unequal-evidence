@@ -219,7 +219,7 @@ def make_plan(config, profile, key, data_root, out, use_retriever, device):
         raise FileExistsError(f"Plan already exists: {out}. Use a new run directory.")
 
     def records():
-        for dataset, rows in prepared_data(data_root):
+        for dataset, rows in prepared_data(data_root, config["languages"]):
             sample, stats = sample_rows(rows, dataset, profile, config)
             metadata["samples"][dataset] = stats
             candidates = None
@@ -281,7 +281,7 @@ def audit(config, key, data_root, out):
     groups = defaultdict(list)
     paired = defaultdict(list)
     answer_lengths = defaultdict(list)
-    for dataset, examples in prepared_data(data_root):
+    for dataset, examples in prepared_data(data_root, config["languages"]):
         for item in examples:
             item_lengths = {}
             for language, variant in item["variants"].items():

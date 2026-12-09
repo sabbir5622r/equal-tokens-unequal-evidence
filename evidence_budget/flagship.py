@@ -71,7 +71,7 @@ def repair_pair(prompts, kept, gold, alternatives, budget, slack):
 
 
 def build_candidates(config, data_root, tokenizers):
-    records = next(rows for dataset, rows in prepared_data(data_root) if dataset == "belebele")
+    records = next(rows for dataset, rows in prepared_data(data_root, config["languages"]) if dataset == "belebele")
     sample, stats = sample_rows(records, "belebele", "flagship", config)
     pool = Candidates([row for row in records
                        if int(stable_id(config["seed"], row["cluster"])[:8], 16) % 5 != 0])

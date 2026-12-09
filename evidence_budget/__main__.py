@@ -6,7 +6,7 @@ import yaml
 
 from .analysis import analyze, compare_models, estimate_cost
 from .common import code_hash, read_json, stable_id, write_json
-from .data import LANGUAGES, prepare
+from .data import EVALUATION_LANGUAGES, prepare
 from .design import audit, make_plan
 from .flagship import analyze_flagship, build_flagship
 from .inference import benchmark, evaluate, probe
@@ -73,8 +73,8 @@ def parser():
 
 def load_config(path):
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if config["languages"] != list(LANGUAGES):
-        raise ValueError("The main protocol requires English and all seven planned South Asian language variants")
+    if config["languages"] != EVALUATION_LANGUAGES:
+        raise ValueError("The protocol requires the English reference and one language for each selected South Asian country")
     budgets = config["budgets"]
     if config["diagnostic_budget"] not in budgets["belebele"]:
         raise ValueError("The diagnostic budget must also be a primary Belebele budget")

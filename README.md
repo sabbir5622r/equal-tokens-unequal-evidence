@@ -13,7 +13,19 @@ This project investigates how fixed input-token budgets affect multilingual read
 
 ## Datasets
 
-- **Belebele** provides aligned reading comprehension in English, Bangla, Hindi, Urdu, Nepali, Sinhala, Southern Pashto, and Tamil for controlled passage-packing experiments.
+- **Belebele** provides aligned reading comprehension for controlled passage-packing experiments. The main evaluation uses English as a reference and one language for each of six South Asian countries.
+
+  | Country | Evaluation language |
+  | --- | --- |
+  | Bangladesh | Bangla (`ben_Beng`) |
+  | India | Hindi (`hin_Deva`) |
+  | Pakistan | Urdu (`urd_Arab`) |
+  | Nepal | Nepali (`npi_Deva`) |
+  | Sri Lanka | Sinhala (`sin_Sinh`) |
+  | Afghanistan | Southern Pashto (`pbt_Arab`) |
+
+  Southern Pashto is spoken in Afghanistan and Pakistan. These assignments describe evaluation coverage. The aligned release does not include Dhivehi, Dzongkha, or Dari. [Dataset language list](https://github.com/facebookresearch/belebele#languages)
+
 - **MLQA** provides paired English and Hindi questions with annotated answer spans for natural-context evaluation.
 - **TyDiQA-GoldP** provides independently authored Bangla and English questions for a natural-context replication within each language.
 
@@ -31,7 +43,7 @@ The project is under active development, targeting a future ACL or EMNLP submiss
 
 ## Flagship evidence repair
 
-The held-out study takes 120 aligned Belebele questions, disjoint from development source-passage clusters. The primary sweep uses Qwen at 512, 1,024, 2,048 and 4,096 input tokens. Each question has a deterministic middle or late passage placement across all eight languages. The candidate lists can exceed the model context. Only the budgeted prompts are sent to the model.
+The held-out study takes 120 aligned Belebele questions, disjoint from development source-passage clusters. The primary sweep uses Qwen at 512, 1,024, 2,048 and 4,096 input tokens. Each question has a deterministic middle or late passage placement across all seven evaluation languages. The candidate lists can exceed the model context. Only the budgeted prompts are sent to the model.
 
 A repair starts from Qwen's actual prefix. It replaces one contiguous block with the full relevant passage, then constructs a placebo using a screened alternate passage in the same slot. Both models receive identical passage slices. The three prompt lengths must differ by at most 64 tokens in each tokenizer and fit within the selected budget. The match must leave at least one shared passage fragment. The planner records incomplete, complete and unmatched cases by language. It selects the first budget in 2,048 and 4,096 that yields at least 15 shared pairs in every language, without using model predictions. If neither budget meets that rule, review the coverage before deciding on a revised design.
 
@@ -43,7 +55,7 @@ python -m evidence_budget flagship-plan --out runs/flagship-audit --audit-only
 python -m evidence_budget flagship-plan --out runs/flagship --retrieval-device cuda:0
 ```
 
-The audit only needs the pinned tokenizers and prepared datasets. Access to Gemma requires accepting its terms on Hugging Face and supplying an authorized `HF_TOKEN` to the session. The planner writes `repair_coverage.json`, a manifest with plan checksums, and run folders for `qwen-sweep`, `qwen-repair` and `gemma-repair`. Qwen's repair run also evaluates retrieval. Keep the generated plans together across sessions.
+Rerun preparation and the CPU audit if you have the earlier Tamil-inclusive outputs. Use new run directories for the updated scope. The audit only needs the pinned tokenizers and prepared datasets. Access to Gemma requires accepting its terms on Hugging Face and supplying an authorized `HF_TOKEN` to the session. The planner writes `repair_coverage.json`, a manifest with plan checksums, and run folders for `qwen-sweep`, `qwen-repair` and `gemma-repair`. Qwen's repair run also evaluates retrieval. Keep the generated plans together across sessions.
 
 ### Time, run and resume
 

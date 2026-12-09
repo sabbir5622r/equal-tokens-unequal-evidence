@@ -1,5 +1,5 @@
 seed: 42
-languages: [eng_Latn, ben_Beng, hin_Deva, urd_Arab, npi_Deva, sin_Sinh, pbt_Arab, tam_Taml]
+languages: [eng_Latn, ben_Beng, hin_Deva, urd_Arab, npi_Deva, sin_Sinh, pbt_Arab]
 models:
   qwen:
     id: Qwen/Qwen2.5-3B-Instruct
