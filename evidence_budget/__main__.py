@@ -10,6 +10,7 @@ from .data import EVALUATION_LANGUAGES, prepare
 from .design import audit, make_plan
 from .flagship import analyze_flagship, build_flagship
 from .inference import benchmark, evaluate, probe
+from .replication import analyze_replications, build_replication
 from .runtime import export_checkpoint
 
 
@@ -25,6 +26,14 @@ def parser():
     flagship.add_argument("--retrieval-device", default="cpu")
     repair_analysis = commands.add_parser("flagship-analyze")
     repair_analysis.add_argument("--run", type=Path, required=True)
+    replication = commands.add_parser("replication-plan")
+    replication.add_argument("--model", required=True)
+    replication.add_argument("--base", type=Path, required=True)
+    replication.add_argument("--out", type=Path, required=True)
+    replication_analysis = commands.add_parser("replication-analyze")
+    replication_analysis.add_argument("--base", type=Path, required=True)
+    replication_analysis.add_argument("--runs", type=Path, nargs="+", required=True)
+    replication_analysis.add_argument("--out", type=Path, required=True)
     checkpoint = commands.add_parser("checkpoint")
     checkpoint.add_argument("--run", type=Path, required=True)
     checkpoint.add_argument("--out", type=Path, required=True)
@@ -122,7 +131,7 @@ def freeze_protocol(config, pilots, out, data_root):
 def main():
     options = parser().parse_args()
     command = options.command
-    if command in {"prepare", "audit", "plan", "freeze", "flagship-plan"}:
+    if command in {"prepare", "audit", "plan", "freeze", "flagship-plan", "replication-plan"}:
         config = load_config(options.config)
     if command == "prepare":
         result = prepare(config, options.data_root)
@@ -130,6 +139,10 @@ def main():
         result = build_flagship(config, options.data_root, options.out, options.audit_only, options.retrieval_device)
     elif command == "flagship-analyze":
         result = analyze_flagship(options.run)
+    elif command == "replication-plan":
+        result = build_replication(config, options.data_root, options.base, options.model, options.out)
+    elif command == "replication-analyze":
+        result = analyze_replications(options.base, options.runs, options.out)
     elif command == "checkpoint":
         result = export_checkpoint(options.run, options.out)
     elif command == "audit":

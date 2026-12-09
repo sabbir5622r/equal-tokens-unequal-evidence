@@ -83,3 +83,20 @@ flagship:
   repair_budgets: [2048, 4096]
   minimum_pairs_per_language: 15
   length_slack: 64
+replication_models:
+  qwen7b:
+    id: Qwen/Qwen2.5-7B-Instruct
+    revision: a09a35458c702b33eeacc393d103063234e8bc28
+    tokenizer_revision: a09a35458c702b33eeacc393d103063234e8bc28
+    precision: float16
+    context: 8192
+    quantization: nf4
+    quantization_compute_dtype: float16
+  gemma12b:
+    id: google/gemma-3-12b-it
+    revision: 96b6f1eccf38110c56df3a15bffe176da04bfd80
+    tokenizer_revision: 96b6f1eccf38110c56df3a15bffe176da04bfd80
+    precision: bfloat16
+    context: 8192
+    quantization: nf4
+    quantization_compute_dtype: float32

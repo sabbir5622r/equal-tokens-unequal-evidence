@@ -41,7 +41,7 @@ def setup_database(path, identity):
 class Runner:
     def __init__(self, spec, device, attention, attention_block_size=0):
         import torch
-        from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText
+        from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText, BitsAndBytesConfig
 
         if attention_block_size < 0 or (attention_block_size and attention != "sdpa"):
             raise ValueError("Query blocks require SDPA and a nonnegative block size")
@@ -60,10 +60,20 @@ class Runner:
             raise ValueError(f"Configured context exceeds checkpoint support: {positional_cap}")
         loader = (AutoModelForImageTextToText if config.model_type == "gemma3" and
                   getattr(config, "vision_config", None) is not None else AutoModelForCausalLM)
-        self.model = loader.from_pretrained(spec["id"], revision=spec["revision"],
-                                            torch_dtype=getattr(torch, spec["precision"]),
-                                            attn_implementation=attention, device_map=None,
-                                            low_cpu_mem_usage=True).eval().to(self.device)
+        load_options = {"revision": spec["revision"], "dtype": getattr(torch, spec["precision"]),
+                        "attn_implementation": attention, "low_cpu_mem_usage": True}
+        quantization = spec.get("quantization")
+        if quantization == "nf4":
+            load_options["quantization_config"] = BitsAndBytesConfig(
+                load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
+                bnb_4bit_compute_dtype=getattr(torch, spec["quantization_compute_dtype"]),
+            )
+            load_options["device_map"] = {"": self.device}
+            self.model = loader.from_pretrained(spec["id"], **load_options).eval()
+        elif quantization is None:
+            self.model = loader.from_pretrained(spec["id"], **load_options).eval().to(self.device)
+        else:
+            raise ValueError(f"Unsupported quantization: {quantization}")
         self.identity = {"attention": attention, "attention_query_block_size": attention_block_size, "device": torch.cuda.get_device_name(self.device),
                          "capability": torch.cuda.get_device_capability(self.device),
                          "gpu_total_bytes": torch.cuda.get_device_properties(self.device).total_memory,
@@ -147,6 +157,15 @@ def evaluate(run, device, attention, shard, shards, attention_block_size=0, max_
     path = run / f"predictions-{shards:03d}-{shard:03d}.sqlite3"
     identity = {"plan_sha256": spec["plan_sha256"], "shard": shard, "shards": shards,
                 **runner.identity}
+    if spec["profile"] == "repair_replication":
+        smoke = read_json(run / "probe.json")
+        if (smoke["plan_sha256"] != spec["plan_sha256"]
+                or smoke.get("model") != spec["model"]
+                or canonical(smoke["hardware"]) != canonical(runner.identity)
+                or len(smoke["trials"]) != 4 * len(spec["config"]["languages"])
+                or any(trial["prediction"] not in ("A", "B", "C", "D") for trial in smoke["trials"])):
+            raise ValueError("Run a passing multilingual probe with these evaluation settings")
+        identity["model"] = spec["model"]
     complete = failed = pending = consecutive_failures = 0
     stop_reason = "finished"
     with contextlib.closing(setup_database(path, identity)) as connection:
@@ -235,12 +254,25 @@ def probe(run, device, attention, attention_block_size=0):
     longest = max(records, key=lambda row: row["input_tokens"])
     mc_rows = [row for row in records if row["dataset"] == "belebele" and row["budget"] is not None]
     budget_edge = max(mc_rows, key=lambda row: row["input_tokens"], default=longest)
-    selection = {row["id"]: row for row in (shortest, budget_edge, longest)}
+    selection = {row["id"]: row for row in (shortest, budget_edge, longest)}.values()
+    if spec["profile"] == "repair_replication":
+        groups = {}
+        for row in records:
+            key = (row["language"], row["condition"])
+            if key not in groups or row["input_tokens"] > groups[key]["input_tokens"]:
+                groups[key] = row
+        selection = (groups[key] for key in sorted(groups))
     runner = Runner(spec["model"], device, attention, attention_block_size)
     trials = []
-    for row in selection.values():
+    for row in selection:
         trials.append({**runner.run(row, benchmark=True), "condition": row["condition"],
                        "language": row["language"], "budget": row["budget"]})
     output = {"plan_sha256": spec["plan_sha256"], "hardware": runner.identity, "trials": trials}
+    if spec["profile"] == "repair_replication":
+        output["model"] = spec["model"]
     write_json(run / "probe.json", output)
+    if spec["profile"] == "repair_replication" and (
+            len(trials) != 4 * len(spec["config"]["languages"])
+            or any(row["prediction"] not in ("A", "B", "C", "D") for row in trials)):
+        raise RuntimeError(f"Multilingual probe failed; see {run / 'probe.json'}")
     return output

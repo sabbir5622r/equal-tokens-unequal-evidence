@@ -54,7 +54,7 @@ def read_rows(path):
 
 def environment():
     packages = ["torch", "transformers", "tokenizers", "huggingface-hub",
-                "pyarrow", "numpy", "matplotlib", "PyYAML"]
+                "pyarrow", "numpy", "matplotlib", "PyYAML", "accelerate", "bitsandbytes"]
     versions = {}
     for package in packages:
         try:
