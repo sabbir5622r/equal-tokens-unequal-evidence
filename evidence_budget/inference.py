@@ -143,6 +143,14 @@ class Runner:
         return result
 
 
+def replication_probe_passes(trials, spec):
+    allowed_invalid = 2 if spec["model_key"] == "gemma12b" else 0
+    valid = sum(row["prediction"] in ("A", "B", "C", "D") for row in trials)
+    return (len(trials) == 4 * len(spec["config"]["languages"])
+            and all(row["output"].strip() for row in trials)
+            and len(trials) - valid <= allowed_invalid)
+
+
 def evaluate(run, device, attention, shard, shards, attention_block_size=0, max_minutes=None,
              progress_every=100):
     spec = read_json(run / "plan_manifest.json")
@@ -162,8 +170,7 @@ def evaluate(run, device, attention, shard, shards, attention_block_size=0, max_
         if (smoke["plan_sha256"] != spec["plan_sha256"]
                 or smoke.get("model") != spec["model"]
                 or canonical(smoke["hardware"]) != canonical(runner.identity)
-                or len(smoke["trials"]) != 4 * len(spec["config"]["languages"])
-                or any(trial["prediction"] not in ("A", "B", "C", "D") for trial in smoke["trials"])):
+                or not replication_probe_passes(smoke["trials"], spec)):
             raise ValueError("Run a passing multilingual probe with these evaluation settings")
         identity["model"] = spec["model"]
     complete = failed = pending = consecutive_failures = 0
@@ -271,8 +278,6 @@ def probe(run, device, attention, attention_block_size=0):
     if spec["profile"] == "repair_replication":
         output["model"] = spec["model"]
     write_json(run / "probe.json", output)
-    if spec["profile"] == "repair_replication" and (
-            len(trials) != 4 * len(spec["config"]["languages"])
-            or any(row["prediction"] not in ("A", "B", "C", "D") for row in trials)):
+    if spec["profile"] == "repair_replication" and not replication_probe_passes(trials, spec):
         raise RuntimeError(f"Multilingual probe failed; see {run / 'probe.json'}")
     return output

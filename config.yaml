@@ -11,7 +11,7 @@ models:
     id: google/gemma-3-4b-it
     revision: 093f9f388b31de276ce2de164bdc2081324b9767
     tokenizer_revision: 093f9f388b31de276ce2de164bdc2081324b9767
-    precision: float16
+    precision: bfloat16
     context: 131072
   aya:
     id: CohereLabs/aya-expanse-8b

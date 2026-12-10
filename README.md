@@ -1,78 +1,161 @@
-# Equal Tokens, Unequal Evidence
+<div align="center">
 
-**Separating Evidence Loss from Evidence Use in Multilingual LLMs**
+# 🔤 Equal Tokens, Unequal Evidence
 
-![Status: In Development](https://img.shields.io/badge/Status-In%20Development-orange)
-![Target: ACL or EMNLP](https://img.shields.io/badge/Target-ACL%20%2F%20EMNLP-blue)
+### Separating Evidence Loss from Evidence Use in Multilingual LLMs
 
----
+**A reproducible evaluation of evidence availability and use under fixed input-token budgets across seven languages.**
 
-## Project objective
+**Models:** Qwen2.5-3B-Instruct · Gemma 3 4B IT · Qwen2.5-7B-Instruct · Gemma 3 12B IT
 
-This project investigates how fixed input-token budgets affect multilingual reading comprehension. It measures how often truncation excludes the relevant passage and how model performance changes when that passage remains available. The study compares equal token budgets with matched retained content, using relevant-passage-only baselines to account for differences in task performance across languages.
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.x-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![Transformers](https://img.shields.io/badge/HuggingFace-Transformers-FFD21E)](https://huggingface.co/docs/transformers/)
 
-## Datasets
+</div>
 
-- **Belebele** provides aligned reading comprehension for controlled passage-packing experiments. The main evaluation uses English as a reference and one language for each of six South Asian countries.
+<p align="center">
+  <img src="assets/matched_repair_accuracy.png" alt="Accuracy under prefix truncation, placebo repair, evidence repair, and relevant-only context" width="95%">
+</p>
 
-  | Country | Evaluation language |
-  | --- | --- |
-  | Bangladesh | Bangla (`ben_Beng`) |
-  | India | Hindi (`hin_Deva`) |
-  | Pakistan | Urdu (`urd_Arab`) |
-  | Nepal | Nepali (`npi_Deva`) |
-  | Sri Lanka | Sinhala (`sin_Sinh`) |
-  | Afghanistan | Southern Pashto (`pbt_Arab`) |
+## Contents
 
-  Southern Pashto is spoken in Afghanistan and Pakistan. These assignments describe evaluation coverage. The aligned release does not include Dhivehi, Dzongkha, or Dari. [Dataset language list](https://github.com/facebookresearch/belebele#languages)
+1. [Overview](#overview)
+2. [Key findings](#key-findings)
+3. [Experimental design](#experimental-design)
+4. [Reproduction](#reproduction)
+5. [Repository structure](#repository-structure)
+6. [Citation](#citation)
 
-- **MLQA** provides paired English and Hindi questions with annotated answer spans for natural-context evaluation.
-- **TyDiQA-GoldP** provides independently authored Bangla and English questions for a natural-context replication within each language.
+## Overview
 
-## Models
+This project evaluates fixed token budgets for reading comprehension in English, Bangla, Hindi, Urdu, Nepali, Sinhala, and Southern Pashto. It records which parts of an aligned passage pack survive truncation and compares performance with a relevant-passage-only baseline.
 
-Planned checkpoints, subject to pilot validation:
+The study compares prefix truncation, length-matched placebo repair, and relevant-passage repair. The repair and placebo replace content at the same slot and use the same numerical input cap.
 
-- **Qwen2.5-3B-Instruct**
-- **Gemma 3 4B IT**
-- **Aya Expanse 8B**
+## Key findings
 
-## Status
+| Model | Prefix | Placebo | Repaired | Relevant passage only |
+|---|---:|---:|---:|---:|
+| Qwen 3B | 32.7 | 34.8 | **51.0** | 55.5 |
+| Gemma 4B | 35.7 | 34.3 | **55.5** | 66.1 |
+| Qwen 7B | 32.5 | 33.4 | **56.1** | 61.7 |
+| Gemma 12B | 33.4 | 34.3 | **75.9** | 80.7 |
 
-The project is under active development, targeting a future ACL or EMNLP submission.
+Values are accuracy percentages on 431 shared Belebele question–language pairs. Restoring the relevant passage improved accuracy over placebo by 16.2 to 41.5 percentage points. In a separate Qwen 7B experiment, the gain held at early, middle, and late positions. In natural-context QA, same-budget answer-centered windows produced their largest F1 gains when the prefix had excluded the annotated answer span.
 
-## Flagship evidence repair
+## Experimental design
 
-The held-out study takes 120 aligned Belebele questions, disjoint from development source-passage clusters. The primary sweep uses Qwen at 512, 1,024, 2,048 and 4,096 input tokens. Each question has a deterministic middle or late passage placement across all seven evaluation languages. The candidate lists can exceed the model context. Only the budgeted prompts are sent to the model.
+| Backend | Model |
+|---|---|
+| `qwen` | `Qwen/Qwen2.5-3B-Instruct` |
+| `gemma` | `google/gemma-3-4b-it` |
+| `qwen7b` | `Qwen/Qwen2.5-7B-Instruct` |
+| `gemma12b` | `google/gemma-3-12b-it` |
 
-A repair starts from Qwen's actual prefix. It replaces one contiguous block with the full relevant passage, then constructs a placebo using a screened alternate passage in the same slot. Both models receive identical passage slices. The three prompt lengths must differ by at most 64 tokens in each tokenizer and fit within the selected budget. The match must leave at least one shared passage fragment. The planner records incomplete, complete and unmatched cases by language. It selects the first budget in 2,048 and 4,096 that yields at least 15 shared pairs in every language, without using model predictions. If neither budget meets that rule, review the coverage before deciding on a revised design.
+| Dataset | Role | Study sample |
+|---|---|---|
+| Belebele | Budget sweep and matched evidence repair | 120 aligned source questions in the sweep and 431 question–language pairs in the repair |
+| Belebele held-out passages | Evidence-position evaluation | 32 source passages and 224 question–language pairs |
+| MLQA | Aligned English–Hindi natural-context QA | 64 aligned questions |
+| TyDi QA Gold Passage | Native Bangla natural-context QA | 32 questions |
 
-### Prepare and freeze plans
+The controlled repair and position experiments use a 2,048-token input cap. Qwen 3B used FP16, Gemma 4B used BF16, and Qwen 7B and Gemma 12B used NF4 weight loading. Dataset sources and preparation are documented in [`data/README.md`](data/README.md).
+
+## Reproduction
+
+### 1. Install
+
+```bash
+git clone https://github.com/sabbir5622r/equal-tokens-unequal-evidence.git
+cd equal-tokens-unequal-evidence
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+### 2. Prepare the datasets
+
+Use the pinned releases described in the [data guide](data/README.md).
 
 ```bash
 python -m evidence_budget prepare
 python -m evidence_budget flagship-plan --out runs/flagship-audit --audit-only
-python -m evidence_budget flagship-plan --out runs/flagship --retrieval-device cuda:0
 ```
 
-Rerun preparation and the CPU audit if you have the earlier Tamil-inclusive outputs. Use new run directories for the updated scope. The audit only needs the pinned tokenizers and prepared datasets. Access to Gemma requires accepting its terms on Hugging Face and supplying an authorized `HF_TOKEN` to the session. The planner writes `repair_coverage.json`, a manifest with plan checksums, and run folders for `qwen-sweep`, `qwen-repair` and `gemma-repair`. Qwen's repair run also evaluates retrieval. Keep the generated plans together across sessions.
-
-### Time, run and resume
+### 3. Run a smoke test
 
 ```bash
-python -m evidence_budget probe --run runs/flagship/qwen-sweep --attention-block-size 512
-python -m evidence_budget benchmark --run runs/flagship/qwen-sweep --attention-block-size 512 --per-stratum 1 --repeats 1 --warmups 1
-python -m evidence_budget evaluate --run runs/flagship/qwen-sweep --attention-block-size 512 --max-minutes 540
-python -m evidence_budget checkpoint --run runs/flagship --out flagship-checkpoint.zip
+python -m pip install -r requirements-gpu.txt
+python -m evidence_budget flagship-plan --out runs/flagship-qwen --retrieval-device cuda:0
+python -m experiments.run_study --stage qwen-sweep --probe-only
 ```
 
-Probe and time each stage separately. Evaluate `qwen-repair` and `gemma-repair` in separate sessions using the same command with the corresponding run path. The time limit stops between predictions, so leave time for plan preparation, export and Kaggle's session overhead. Download the checkpoint ZIP and extract it into `runs/` in the next session. Reuse the same code, runtime configuration and shard settings when resuming. The evaluator reports progress and skips saved predictions. The 512-token query block limits each attention allocation without truncating the input.
-
-### Analyze
+### 4. Run the full matrix
 
 ```bash
-python -m evidence_budget analyze --run runs/flagship/qwen-sweep
-python -m evidence_budget flagship-analyze --run runs/flagship
+python -m experiments.run_study --stage qwen-sweep
+python -m experiments.run_study --stage qwen-repair
+python -m experiments.run_study --stage gemma-repair
+python -m experiments.run_study --stage qwen7b-repair
+python -m experiments.run_study --stage gemma12b-repair
+python -m experiments.run_study --stage position
+python -m experiments.run_study --stage natural-qa
 ```
 
-The paired analysis requires both repair runs to finish. It reports gold versus placebo, gold versus the original prefix, the residual gap to relevant-only, and Qwen retrieval versus prefix. Confidence intervals resample source-passage clusters. The report also includes contrasts by original evidence state and language contrasts against English on shared question IDs. Coverage depends on the evidence excluded and feasibility of the matching rule. The paired effects apply to those eligible prompts.
+Run stages individually on a CUDA GPU. The recorded runs used one Tesla T4, PyTorch `2.11.0+cu130`, Transformers `4.57.3`, SDPA, and 512-token attention query blocks. For Gemma, accept the model terms and provide an authorized `HF_TOKEN`. To resume, keep the same run folder, model configuration, code, dependencies, and device. Evaluations save checkpoints and export result archives to `results/`.
+
+### 5. Reproduce tables and figures
+
+Place the verified `flagship-qwen-sweep-results.zip`, `flagship-gemma-repair-rerun.zip`, `qwen7b-repair-checkpoint.zip`, `gemma12b-repair-checkpoint.zip`, `qwen7b-position-checkpoint.zip`, and `qwen7b-natural-qa-checkpoint.zip` in `results/`, or generate them in the previous step.
+
+```bash
+python -m pip install -r requirements-analysis.txt
+python analysis/analyze_results.py
+python analysis/make_figures.py
+```
+
+The scripts write CSV tables, LaTeX tables, and PDF and PNG figures to `results/paper_analysis/`. Figure generation requires Times New Roman. Use `--font-dir` if Matplotlib cannot find it.
+
+## Repository structure
+
+```text
+equal-tokens-unequal-evidence/
+├── analysis/
+├── assets/
+├── data/
+├── experiments/
+├── evidence_budget/
+├── config.yaml
+├── requirements.txt
+├── requirements-gpu.txt
+└── requirements-analysis.txt
+```
+
+Datasets, model weights, raw predictions, and generated outputs are excluded from Git. The README preview is tracked in `assets/`.
+
+## 📚 Citation
+
+If you use this repository or its experimental framework, please consider citing the associated study:
+
+```bibtex
+@misc{hossen2026equaltokens,
+  title = {Equal Tokens, Unequal Evidence: Separating Evidence Loss from Evidence Use in Multilingual LLMs},
+  author = {Hossen, Md. Sabbir},
+  year = {2026},
+  howpublished = {Research code repository},
+  url = {https://github.com/sabbir5622r/equal-tokens-unequal-evidence}
+}
+```
+
+---
+
+<div align="center">
+
+**Built with love ❤️ for reproducible research on multilingual language models.**
+
+*If this repository supports your research, consider giving it a ⭐ and citing the paper.*
+
+**❤️ Md. Sabbir Hossen ❤️**
+
+</div>
